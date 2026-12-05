@@ -70,7 +70,7 @@
   function setBase() {
     if (baseLayer) map.removeLayer(baseLayer);
     baseLayer = gameOn()
-      ? L.maplibreGL({ style: 'styles/game.json?v=33', updateInterval: 0, attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' })
+      ? L.maplibreGL({ style: 'styles/game.json?v=34', updateInterval: 0, attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' })
       : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' });
     if (baseLayer._roundPoint) baseLayer._roundPoint = p => p; // sub-pixel placement keeps the basemap glued to the route line
     baseLayer.addTo(map);
@@ -824,10 +824,23 @@
     me.compass = angLerp(me.compass, (hd + so + 720) % 360, 0.3);
     startLoop();
   }
+  // iPhone: Safari only allows the compass after a permission prompt that must come straight from a tap.
+  // If asked at another moment it refuses silently, so we then ask again on the very next tap anywhere.
+  let compassArmed = false, compassDenied = false;
   async function startCompass() {
-    if (compassOn) return;
-    try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') return; } catch (e) { return; }
+    if (compassOn || compassDenied) return;
+    const DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      let res; try { res = await DOE.requestPermission(); } catch (e) { res = 'tap'; }
+      if (res === 'tap') { armCompassTap(); return; }
+      if (res !== 'granted') { compassDenied = true; toast(t('compass_denied')); return; }
+    }
     addEventListener('deviceorientationabsolute', onOri, true); addEventListener('deviceorientation', onOri, true); compassOn = true;
+  }
+  function armCompassTap() {
+    if (compassArmed) return; compassArmed = true;
+    const go1 = () => { removeEventListener('touchend', go1, true); removeEventListener('click', go1, true); compassArmed = false; startCompass(); };
+    addEventListener('touchend', go1, true); addEventListener('click', go1, true);
   }
   // moving fast: GPS direction is steadier; standing or walking slowly: the compass shows where you face
   function facing() {
@@ -921,7 +934,12 @@
     if (meMarker) { meMarker._latlng = me.disp; if (meMarker._icon && !zoomingNow) L.DomUtil.setPosition(meMarker._icon, layerPt(me.disp)); }
     if (applyCamera(dt)) busy = true;
     const el = meMarker && meMarker._icon, d = el && el.querySelector('.me');
-    if (d) { d.style.setProperty('--h', (me.head || 0) + 'deg'); d.classList.toggle('dir', me.head != null); }
+    if (d) {
+      d.style.setProperty('--h', (me.head || 0) + 'deg'); d.classList.toggle('dir', me.head != null);
+      // the light beam shows where the PHONE faces (compass); while driving the arrow itself follows the road
+      if (me.compass != null) d.style.setProperty('--ch', me.compass.toFixed(1) + 'deg');
+      d.classList.toggle('look', me.compass != null && (!nav || ((nav.v || 0) < 1 && !(me.speed > 1.5))));
+    }
     if (busy || (me.target && following() && rotating())) rafId = requestAnimationFrame(frame);
   }
   // zoom state: the camera waits while Leaflet animates a zoom or the user pinches
@@ -1039,6 +1057,7 @@
   wrapEl.addEventListener('pointerup', pointerUp); wrapEl.addEventListener('pointercancel', pointerUp); wrapEl.addEventListener('pointerleave', pointerUp);
   // ◎ button: off → follow me → compass → off
   function startLive() {
+    startCompass();
     if (liveWatch != null || !navigator.geolocation) return;
     liveWatch = navigator.geolocation.watchPosition(p => {
       if (nav) return;
