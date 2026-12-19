@@ -11,6 +11,9 @@ const CITIES = {
   ludhiana: [30.84, 75.76, 30.95, 75.92],
   amritsar: [31.59, 74.81, 31.68, 74.93],
   phagwara: [31.20, 75.74, 31.25, 75.80],
+  mohali: [30.65, 76.66, 30.75, 76.77],
+  chandigarh: [30.68, 76.72, 30.79, 76.84],
+  patiala: [30.29, 76.34, 30.38, 76.45],
 };
 const VALUES = ['object--traffic-light--general-upright', 'object--traffic-light--general-horizontal', 'object--traffic-light--general-single',
   'object--traffic-light--pedestrians', 'object--traffic-light--other'].join(',');

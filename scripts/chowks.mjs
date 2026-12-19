@@ -12,6 +12,9 @@ const CITIES = {
   ludhiana: [30.84, 75.76, 30.95, 75.92],
   amritsar: [31.59, 74.81, 31.68, 74.93],
   phagwara: [31.20, 75.74, 31.25, 75.80],
+  mohali: [30.65, 76.66, 30.75, 76.77],
+  chandigarh: [30.68, 76.72, 30.79, 76.84],
+  patiala: [30.29, 76.34, 30.38, 76.45],
 };
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const RANK = { motorway: 4, trunk: 4, primary: 3, secondary: 2, tertiary: 1, motorway_link: 1, trunk_link: 1, primary_link: 1, secondary_link: 1, tertiary_link: 1 };
@@ -36,7 +39,7 @@ async function overpass(q) {
 }
 
 // "OYO near BMC chowk", "Opp. Guru Nanak Mission Chowk, GT Road" → "BMC Chowk", "Guru Nanak Mission Chowk"
-const STOP = new Set(['near', 'opp', 'opposite', 'behind', 'beside', 'nr', 'at', 'on', 'the', 'road', 'rd', 'street', 'shop', 'no', 'and', 'in', 'front', 'of', 'to', 'jalandhar', 'ludhiana', 'amritsar', 'phagwara', 'punjab', 'city']);
+const STOP = new Set(['near', 'opp', 'opposite', 'behind', 'beside', 'nr', 'at', 'on', 'the', 'road', 'rd', 'street', 'shop', 'no', 'and', 'in', 'front', 'of', 'to', 'jalandhar', 'ludhiana', 'amritsar', 'phagwara', 'mohali', 'chandigarh', 'patiala', 'sas', 'nagar', 'punjab', 'city']);
 function chowkName(text) {
   if (!text) return null;
   for (const part of String(text).split(/[,;|()\-–]/)) {

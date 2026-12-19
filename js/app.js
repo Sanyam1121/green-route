@@ -19,8 +19,11 @@
     ludhiana: { bbox: [30.84, 75.76, 30.95, 75.92], center: [30.900, 75.850] },
     amritsar: { bbox: [31.59, 74.81, 31.68, 74.93], center: [31.634, 74.873] },
     phagwara: { bbox: [31.20, 75.74, 31.25, 75.80], center: [31.224, 75.770] },
+    mohali: { bbox: [30.65, 76.66, 30.75, 76.77], center: [30.704, 76.718] },
+    chandigarh: { bbox: [30.68, 76.72, 30.79, 76.84], center: [30.737, 76.775] },
+    patiala: { bbox: [30.29, 76.34, 30.38, 76.45], center: [30.339, 76.392] },
   };
-  const opt = Object.assign({ wrongWay: false, gaps: true, blips: true, blipHide: [], vehicle: 'car', traffic: 'auto', lang: 'en', theme: 'auto', voice: true, likely: true, wait: 45, city: 'jalandhar', widths: false, chowks: true, look: 'game', rotate: true, tilt: true, fuel: true, fuelPrice: 100, carKmpl: 15, bikeKmpl: 45 }, store.get('gr-opt', {}));
+  const opt = Object.assign({ wrongWay: false, gaps: true, blips: true, blipHide: [], vehicle: 'car', traffic: 'auto', lang: 'en', theme: 'auto', voice: true, likely: true, wait: 45, city: 'jalandhar', widths: false, chowks: true, look: 'game', rotate: true, tilt: true, night: true, rush: true, learn: true, jamAsk: true, fuel: true, fuelPrice: 100, carKmpl: 15, bikeKmpl: 45 }, store.get('gr-opt', {}));
   if (!CITIES[opt.city]) opt.city = 'jalandhar';
   const saveOpt = () => store.set('gr-opt', opt);
 
@@ -193,15 +196,21 @@
       const r = await fetch(`https://ntfy.sh/${topic()}/json?poll=1&since=12h`);
       if (!r.ok) throw new Error(r.status);
       const lines = (await r.text()).split('\n').filter(Boolean), list = [], now = Date.now() / 1000;
-      cleared = new Set();
+      cleared = new Set(); const ups = {}, parsed = [];
       for (const ln of lines) {
         let m; try { m = JSON.parse(ln); } catch (e) { continue; }
         if (m.event !== 'message' || typeof m.message !== 'string') continue;
         let d; try { d = JSON.parse(m.message); } catch (e) { continue; }
         if (d.t === 'clear' && typeof d.ref === 'string') { cleared.add(d.ref); continue; }
+        if (d.t === 'up' && typeof d.ref === 'string') { ups[d.ref] = (ups[d.ref] || 0) + 1; continue; }
+        parsed.push([m, d]);
+      }
+      for (const [m, d] of parsed) {
         if (!REPORT[d.t] || typeof d.la !== 'number' || typeof d.lo !== 'number' || !inCity(d.la, d.lo)) continue;
-        if (now - m.time > REPORT[d.t].ttl * 3600) continue;
-        list.push({ id: String(m.id), t: d.t, la: d.la, lo: d.lo, time: m.time });
+        const up = Math.min(ups[String(m.id)] || 0, 4);
+        if (now - m.time > REPORT[d.t].ttl * 3600 * (1 + up * 0.25)) continue; // each "still there" keeps it up a bit longer
+        const photo = m.attachment && typeof m.attachment.url === 'string' && /^https:\/\/ntfy\.sh\//.test(m.attachment.url) && (!m.attachment.expires || m.attachment.expires > now) ? m.attachment.url : '';
+        list.push({ id: String(m.id), t: d.t, la: d.la, lo: d.lo, time: m.time, ups: ups[String(m.id)] || 0, photo });
       }
       reports = list.filter(x => !cleared.has(x.id));
       $('repState').textContent = t('reports_live', { n: reports.length });
@@ -217,8 +226,8 @@
     const msg = JSON.stringify({ t: type, la: +la.toFixed(6), lo: +lo.toFixed(6) });
     if (REPORT[type].keep) { localReports.push({ id: 'local' + Date.now(), t: type, la, lo, time: Date.now() / 1000, local: true }); store.set('gr-local-reports', localReports); }
     try {
-      const r = await fetch(`https://ntfy.sh/${topic()}`, { method: 'POST', body: msg });
-      if (!r.ok) throw new Error(r.status);
+      if (pendingPhoto) await sendPhotoReport(msg);
+      else { const r = await fetch(`https://ntfy.sh/${topic()}`, { method: 'POST', body: msg }); if (!r.ok) throw new Error(r.status); }
       toast(t('report_sent'));
     } catch (e) { toast(REPORT[type].keep ? t('report_saved_local') : t('report_failed')); }
     loadReports();
@@ -235,8 +244,9 @@
       const m = L.marker([r.la, r.lo], { icon: L.divIcon({ className: '', html: `<div class="rep">${REPORT[r.t].icon}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(repLayer);
       const div = document.createElement('div'); div.className = 'pop';
       const ago = Math.max(1, Math.round((now - r.time) / 60));
-      div.innerHTML = `<b>${esc(t('rep_' + r.t))}</b><small>${r.local ? esc(t('saved_on_device')) : esc(t('mins_ago', { n: ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h' }))}</small><button>${esc(t('not_there'))}</button>`;
-      div.querySelector('button').onclick = () => clearReport(r);
+      div.innerHTML = `<b>${esc(t('rep_' + r.t))}</b><small>${r.local ? esc(t('saved_on_device')) : esc(t('mins_ago', { n: ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h' }))}${r.ups ? ' · 👍 ' + r.ups : ''}</small>${r.photo ? `<img class="repimg" src="${esc(r.photo)}" alt="" loading="lazy">` : ''}${r.local ? '' : `<button class="upbtn">👍 ${esc(t('still_there'))}</button>`}<button class="nobtn">${esc(t('not_there'))}</button>`;
+      div.querySelector('.nobtn').onclick = () => clearReport(r);
+      if (div.querySelector('.upbtn')) div.querySelector('.upbtn').onclick = () => upvote(r);
       m.bindPopup(div);
     }
   }
@@ -251,6 +261,7 @@
       else if (r.t === 'narrow') pen.car[n.i] += 400;
       else { pen.car[n.i] += cost[r.t]; pen.bike[n.i] += cost[r.t] * (r.t === 'jam' ? 0.4 : 1); }
     }
+    addAvoidPen();
   }
 
   /* ---------------- trip ---------------- */
@@ -263,7 +274,7 @@
     drawQuick();
     if (!noGo) go();
   }
-  function routeOpts(mode, when) {
+  function routeOpts0(mode, when) {
     const sp = speeds(false, when), car = opt.vehicle === 'car';
     // divider gaps cost a wait (crossing traffic / U-turn); off in Settings if they cause bad routes
     const gapPen = { car: 30, bike: 15, cycle: 10, walk: 5 }[opt.vehicle] ?? 30;
@@ -276,6 +287,7 @@
   function go() {
     routeLayer.clearLayers(); results = {}; $('result').innerHTML = '';
     if (!G || !A || !B) { updateHash(); idle(); return; }
+    if (stops.length) return goMulti();
     relaxNarrow = false;
     let mask = Core.usable(G, routeOpts('best'));
     const s = Core.nearest(G, A.lat, A.lng, mask), d = Core.nearest(G, B.lat, B.lng, mask);
@@ -314,7 +326,7 @@
     if (!results[sel]) sel = 'best';
     status(t('only_narrow'), true); updateHash(); saveRecent(); render();
   }
-  const mins = r => Math.max(1, Math.round((r.time + r.signals.length * lightWait()) / 60));
+  const mins = r => Math.max(1, Math.round((r.time + sigWait(r)) / 60));
   const km = r => (r.len / 1000).toFixed(r.len < 10000 ? 1 : 0);
   const galiPct = r => Math.round(100 * r.small / Math.max(1, r.len));
 
@@ -380,12 +392,13 @@
         <a class="gm" id="gmaps" href="${navUrl(cur)}" target="_blank" rel="noopener">${esc(t('open_gmaps'))}</a>
       </div>
       <div class="alts">${ids.map(id => { const r = results[id], dup = same[id] !== id; return `<button class="alt${id === sel ? ' sel' : ''}" data-id="${id}"><i style="background:${MODES[id].color}"></i><b>${esc(t('short_' + id))}</b><span>${dup ? esc(t('same_as', { m: t('short_' + same[id]) })) : mins(r) + ' ' + esc(t('min')) + ' · ' + esc(t('lights_short', { n: r.signals.length }))}</span></button>`; }).join('')}</div>
-      ${leaveRow()}
+      ${leaveRow()}${extraRow()}
       <div class="saverow"><span>${esc(t('save_dest'))}</span><button data-p="home">🏠 ${esc(t('home'))}</button><button data-p="work">💼 ${esc(t('work'))}</button><button data-p="other">⭐ ${esc(t('other'))}</button></div>`;
     for (const b of document.querySelectorAll('.alt')) b.onclick = () => { sel = b.dataset.id; render(); };
     for (const b of document.querySelectorAll('.saverow button')) b.onclick = () => savePlace(b.dataset.p);
     $('share').onclick = share; $('startNav').onclick = startNav;
     $('gmaps').onclick = () => recordTrip(cur);
+    bindExtra();
     $('panel').classList.add('has-route');
   }
   // arrival clock time and a rough petrol cost for the selected route
@@ -468,7 +481,7 @@
   function addPlace(name, icon, kind) {
     places = places.filter(p => !(p.city === opt.city && (kind ? p.kind === kind : p.n === name)));
     places.push({ n: name, icon, kind: kind || '', la: +B.lat.toFixed(6), lo: +B.lng.toFixed(6), city: opt.city });
-    store.set('gr-places', places); toast(t('place_saved', { n: name })); drawQuick(); drawPlacesList();
+    store.set('gr-places', places); toast(t('place_saved', { n: name })); drawQuick(); drawPlacesList(); commuteKey = ''; drawCards();
     const row = document.querySelector('.saverow'); if (row) row.innerHTML = `<span>✓ ${esc(t('place_saved', { n: name }))}</span>`;
   }
   function saveRecent() {
@@ -524,7 +537,7 @@
       const have = new Set(PL.map(p => norm(p.n))), groups = new Map();
       for (const p of PL) {
         if (!p.st) continue;
-        const nm = String(p.st).split(',')[0].replace(/\b(jalandhar|ludhiana|amritsar|phagwara|punjab)\b.*$/i, '').trim();
+        const nm = String(p.st).split(',')[0].replace(/\b(jalandhar|ludhiana|amritsar|phagwara|mohali|chandigarh|patiala|punjab)\b.*$/i, '').trim();
         if (nm.length < 4 || /^\d+$/.test(nm) || /^(near|opp|opposite|behind|beside|in front|nr\.?|h\.? ?no|house|shop|plot|sco|#)\b/i.test(nm) || have.has(norm(nm))) continue;
         const g = groups.get(norm(nm)) || { n: nm, pts: [] }; g.pts.push([p.la, p.lo]); groups.set(norm(nm), g);
       }
@@ -613,7 +626,7 @@
 
   const ROMAN = { 1: 'i', 2: 'ii', 3: 'iii', 4: 'iv', 5: 'v', 6: 'vi', 7: 'vii', 8: 'viii', 9: 'ix', 10: 'x' };
   function variants(q) {
-    const base = q.replace(/[,\s]*(jalandhar|jullundur|ludhiana|amritsar|phagwara)(\s*city)?\s*$/i, '').trim() || q;
+    const base = q.replace(/[,\s]*(jalandhar|jullundur|ludhiana|amritsar|phagwara|mohali|sas nagar|chandigarh|patiala)(\s*city)?\s*$/i, '').trim() || q;
     const rom = base.replace(/\b(phase|ph|sector|block)\s*\.?\s*(\d{1,2})\b/gi, (m, w, n) => `${w} ${ROMAN[n] || n}`);
     const noNum = base.replace(/\b(phase|ph)\s*\.?\s*(\d{1,2}|[ivx]+)\b/gi, '').replace(/\s+/g, ' ').trim();
     const lat = hasIndic(base) ? translit(base) : '';
@@ -1149,7 +1162,7 @@
     document.body.classList.remove('navigating');
     setRadar(false);
     nav = null; if (me.mode === 'off') hideMe(); else startLive(); startLoop();
-    if (arrived) { toast(t('arrived')); drawSavings(); }
+    if (arrived) { toast(t('arrived')); drawSavings(); clearStops(); if (shareOn) { sendShare(lastFix ? lastFix.lat : 0, lastFix ? lastFix.lng : 0, true); stopShare(true); } }
     if (A && B) go();
   }
   function onPos(p) {
@@ -1160,6 +1173,7 @@
     { const rp = nav.r.path, k = Math.min(pr.k, rp.length - 2); nav.routeHead = (Core.bearing(G.lat[rp[k]], G.lon[rp[k]], G.lat[rp[k + 1]], G.lon[rp[k + 1]]) + 360) % 360; }
     showMe(ll, p.coords.heading, p.coords.speed);
     if (acc < 40) watchStop(la, lo);
+    navExtras(la, lo, acc);
     streetAhead(la, lo);
     // on the route: the arrow is drawn ON the road and glides along it at the measured speed
     { const tN = performance.now(), gs = p.coords.speed;
@@ -1180,7 +1194,8 @@
         if (st) { const r0 = nav.r, i = r0.path[Math.min(st.k + 1, r0.path.length - 1)], j = r0.path[Math.min(st.k + 2, r0.path.length - 1)]; askNarrow((G.lat[i] + G.lat[j]) / 2, (G.lon[i] + G.lon[j]) / 2); }
       }
       const s = Core.nearest(G, la, lo, Core.usable(G, routeOpts(nav.mode)));
-      const r = s && Core.route(G, Z, s.i, B ? ends(B, Core.usable(G, routeOpts(nav.mode)), nav.mode) : results._dst, routeOpts(nav.mode));
+      const left2 = navStopsLeft(), msk = Core.usable(G, routeOpts(nav.mode));
+      const r = s && (left2.length && B ? legsRoute([L.latLng(la, lo), ...left2.map(x => x.ll), B], nav.mode, msk) : Core.route(G, Z, s.i, B ? ends(B, msk, nav.mode) : results._dst, routeOpts(nav.mode)));
       if (r) { speak(t('v_reroute')); setNavRoute(r); return onPos(p); }
     }
     nav.k = pr.k;
@@ -1639,7 +1654,7 @@
   function watchStop(la, lo) {
     const now = Date.now(), s = nav.stopAt;
     if (s && Core.hav(s.la, s.lo, la, lo) < 15) return;
-    if (s) { const secs = (now - s.t) / 1000; if (secs >= 20 && secs <= 180) maybeAskLight(s.la, s.lo); }
+    if (s) { const secs = (now - s.t) / 1000; learnWait(s.la, s.lo, secs); if (secs >= 20 && secs <= 180) maybeAskLight(s.la, s.lo); }
     nav.stopAt = { la, lo, t: now };
   }
   function maybeAskLight(la, lo) {
@@ -1920,6 +1935,7 @@
   function drawSavings() {
     const s = store.get('gr-savings', {}), e = s[weekKey()], all = Object.values(s).reduce((a, x) => ({ lights: a.lights + x.lights, mins: a.mins + x.mins, trips: a.trips + x.trips }), { lights: 0, mins: 0, trips: 0 });
     $('savings').innerHTML = e && e.trips ? `<b>${esc(t('this_week'))}</b> ${esc(t('savings_line', { l: e.lights, m: e.mins, tr: e.trips }))}${all.trips > e.trips ? `<small>${esc(t('all_time', { l: all.lights, m: all.mins }))}</small>` : ''}` : `<small>${esc(t('savings_empty'))}</small>`;
+    if (e && e.trips) { $('savings').insertAdjacentHTML('beforeend', `<button id="weekShare" class="weekshare">📤 ${esc(t('card_share'))}</button>`); $('weekShare').onclick = shareWeek; }
   }
 
   /* ---------------- idle state ---------------- */
@@ -1929,12 +1945,14 @@
     const sure = Z.clusters.filter(c => c.kind === 'sure').length, lk = Z.clusters.length - sure;
     status(t('mapped', { s: sure, l: lk, c: G.cams.length + localReports.filter(r => r.t === 'camera').length }) + ' ' + dataNote);
     if (!A) hint(isPhone() ? t('hint_start_phone') : t('hint_start'));
+    drawCards();
   }
 
   /* ---------------- map taps ---------------- */
   map.on('click', e => {
     if (paused()) { map.panTo(e.latlng, { animate: true, duration: 0.35 }); return; } // tap = move the crosshair there
     if (document.body.classList.contains('rotmap')) return; // taps on a turned map land in the wrong place
+    if (pickMode) { handlePick(e.latlng); return; }
     if (reportPick) { const ty = reportPick; reportPick = null; hint(''); postReport(ty, e.latlng.lat, e.latlng.lng); return; }
     if (editMode) { toggleSignal(e.latlng); return; }
     if (nav) return;
@@ -1955,10 +1973,11 @@
       const ty = b.dataset.t; sh.hidden = true;
       const fix = nav && lastFix ? lastFix : null;
       if (fix) { postReport(ty, fix.lat, fix.lng); return; }
-      const where = $('repWhere'); where.hidden = false;
+      const where = $('repWhere'); where.hidden = false; pendingPhoto = null; drawPhotoBtn();
+      $('repPhoto').onchange = async () => { const f = $('repPhoto').files[0]; $('repPhoto').value = ''; if (!f) return; try { pendingPhoto = await shrinkPhoto(f); } catch (e) { pendingPhoto = null; toast(t('photo_bad')); } drawPhotoBtn(); };
       $('repHere').onclick = () => { where.hidden = true; if (!navigator.geolocation) return toast(t('no_geo')); navigator.geolocation.getCurrentPosition(p => postReport(ty, p.coords.latitude, p.coords.longitude), () => toast(t('geo_denied')), { enableHighAccuracy: true, timeout: 10000 }); };
       $('repMap').onclick = () => { where.hidden = true; reportPick = ty; hint(t('tap_report_spot')); if (isPhone()) $('panel').classList.add('min'); };
-      $('repCancel2').onclick = () => { where.hidden = true; };
+      $('repCancel2').onclick = () => { where.hidden = true; pendingPhoto = null; };
     };
   }
 
@@ -1984,12 +2003,12 @@
     for (const e of document.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
     for (const e of document.querySelectorAll('[data-i18n-ph]')) e.placeholder = t(e.dataset.i18nPh);
     for (const e of document.querySelectorAll('[data-i18n-al]')) e.setAttribute('aria-label', t(e.dataset.i18nAl));
-    drawOpts(); drawSavings(); drawPlacesList();
+    drawOpts(); drawSavings(); drawPlacesList(); drawAvoidList(); drawCards();
     if (G) { drawReports(); if (results.best) render(); else idle(); }
   }
   async function switchCity(c) {
     if (c === opt.city && G) return;
-    opt.city = c; saveOpt(); $('citySel').value = c;
+    opt.city = c; saveOpt(); $('citySel').value = c; clearStops(); drawPark(); drawAvoidList();
     A = B = null; if (mA) map.removeLayer(mA); if (mB) map.removeLayer(mB); mA = mB = null; $('qA').value = $('qB').value = '';
     map.setView(CITIES[c].center, 13); drawQuick(); drawOffline();
     if (gameOn() !== document.body.classList.contains('game')) setBase();
@@ -2003,6 +2022,8 @@
     $('trSel').options[0].textContent = t('auto_tr', { t: t('tr_' + autoTraffic()) }); $('trSel').value = opt.traffic;
     $('citySel').value = opt.city; $('langSel').value = opt.lang; $('themeSel').value = opt.theme; $('lookSel').value = opt.look;
     $('widths').checked = opt.widths; $('chowksOn').checked = opt.chowks; $('blipsOn').checked = opt.blips; $('gapsOn').checked = opt.gaps; $('wrongOn').checked = opt.wrongWay; $('rotateOn').checked = opt.rotate; $('tiltOn').checked = opt.tilt;
+    $('nightOn').checked = opt.night; $('rushOn').checked = opt.rush; $('learnOn').checked = opt.learn; $('jamOn').checked = opt.jamAsk;
+    { const n = Object.values(waits).filter(w => w[1] >= 2).length; $('learnInfo').textContent = n ? t('learn_count', { n }) : t('learn_none'); }
     $('fuelOn').checked = opt.fuel; $('fuelIn').hidden = !opt.fuel; $('fuelPrice').value = opt.fuelPrice; $('carKmpl').value = opt.carKmpl; $('bikeKmpl').value = opt.bikeKmpl;
     $('voice').checked = opt.voice; $('likely').checked = opt.likely; $('wait').value = opt.wait; $('wv').textContent = opt.wait + ' s';
   }
@@ -2019,6 +2040,13 @@
   $('gapsOn').onchange = () => { opt.gaps = $('gapsOn').checked; saveOpt(); if (A && B && !nav) go(); };
   $('blipsOn').onchange = () => { opt.blips = $('blipsOn').checked; if (opt.blips) opt.blipHide = []; saveOpt(); drawBlips(); };
   $('widths').onchange = () => { opt.widths = $('widths').checked; saveOpt(); if (opt.widths && !(G && G.widths)) toast(t('widths_none')); if (opt.widths && map.getZoom() < 15) map.setZoom(15); drawWidths(); };
+  $('nightOn').onchange = () => { opt.night = $('nightOn').checked; saveOpt(); if (A && B && !nav) go(); };
+  $('rushOn').onchange = () => { opt.rush = $('rushOn').checked; saveOpt(); if (A && B && !nav) go(); };
+  $('learnOn').onchange = () => { opt.learn = $('learnOn').checked; saveOpt(); waitsVer++; if (A && B && !nav) go(); };
+  $('learnReset').onclick = () => { waits = {}; store.set('gr-waits', waits); waitsVer++; drawOpts(); toast(t('learn_reset_done')); if (A && B && !nav) go(); };
+  $('jamOn').onchange = () => { opt.jamAsk = $('jamOn').checked; saveOpt(); };
+  $('sosBtn').onclick = openSOS;
+  $('navShare').onclick = startShare;
   $('fuelOn').onchange = () => { opt.fuel = $('fuelOn').checked; $('fuelIn').hidden = !opt.fuel; saveOpt(); if (results.best) render(); };
   for (const [id, k] of [['fuelPrice', 'fuelPrice'], ['carKmpl', 'carKmpl'], ['bikeKmpl', 'bikeKmpl']]) $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { opt[k] = v; saveOpt(); if (results.best) render(); } else $(id).value = opt[k]; };
   $('voice').onchange = () => { opt.voice = $('voice').checked; saveOpt(); if (opt.voice) speak(t('v_test')); };
@@ -2063,14 +2091,367 @@
   if ('serviceWorker' in navigator && !window.__grTest) navigator.serviceWorker.register('sw.js').catch(() => { });
   if ('speechSynthesis' in window) speechSynthesis.getVoices();
 
+
+  /* ================= extras: stops, avoided roads, night & rush routing, learned waits, commute, parking,
+     live location, jam prompts, report photos & votes, emergency, weekly card ================= */
+  let stops = [], stopMarks = [], pickMode = null, pendingPhoto = null;
+  let waits = store.get('gr-waits', {}), waitsVer = 0;           // "lat,lon" -> [sum seconds, count]
+  let avoids = store.get('gr-avoid', []);                         // [{la, lo, n, city}]
+  const wkey = (la, lo) => la.toFixed(4) + ',' + lo.toFixed(4);
+  const isNight = when => { const h = (when || new Date()).getHours(); return h >= 19 || h < 6; };
+  function learnedWait(c) { if (!opt.learn) return -1; const w = waits[wkey(c.lat, c.lon)]; return w && w[1] >= 2 ? Math.round(w[0] / w[1]) : -1; }
+  function sigWait(r) {
+    let s = 0;
+    for (const z of r.signals) { const c = Z && Z.clusters[z], w = c ? learnedWait(c) : -1; s += w >= 0 ? w : lightWait(); }
+    return s;
+  }
+  function learnWait(la, lo, secs) {
+    if (!nav || !opt.learn || !Z || secs < 5 || secs > 240) return;
+    let best = null, bd = 40;
+    for (const c of Z.clusters) { if (Math.abs(c.lat - la) > 0.0006 || Math.abs(c.lon - lo) > 0.0006) continue; const d = Core.hav(la, lo, c.lat, c.lon); if (d < bd) { bd = d; best = c; } }
+    if (!best) return;
+    const k = wkey(best.lat, best.lon), w = waits[k] || [0, 0];
+    if (w[1] >= 20) { w[0] = w[0] * 19 / 20; w[1] = 19; } // keep it fresh: old waits count less
+    w[0] += secs; w[1]++; waits[k] = w; store.set('gr-waits', waits); waitsVer++;
+  }
+  let pzCache = null;
+  function zoneWaits() {
+    if (!Z || !opt.learn) return null;
+    const key = waitsVer + ':' + opt.vehicle + ':' + opt.wait + ':' + Z.clusters.length;
+    if (pzCache && pzCache.key === key) return pzCache;
+    const b = new Float32Array(Z.clusters.length).fill(-1), g = new Float32Array(Z.clusters.length).fill(-1); let any = false;
+    Z.clusters.forEach((c, i) => { const w = learnedWait(c); if (w >= 0) { b[i] = w; g[i] = w * 1.5; any = true; } });
+    pzCache = any ? { key, b, g } : { key, b: null, g: null };
+    return pzCache.b ? pzCache : null;
+  }
+  // roads near schools (weekday mornings and afternoons) and markets (evenings) get slow at those times
+  let rushNodes = null, rushCache = {};
+  function rushPen(when) {
+    if (!G || !PL.length) return null;
+    if (!rushNodes || rushNodes.N !== G.N) {
+      const sch = new Set(), mkt = new Set();
+      const add = (set, p) => { const n = Core.nearest(G, p.la, p.lo, true); if (!n || n.m > 80) return; set.add(n.i); const a = G.adj[n.i]; for (let k = 0; k < a.length; k += 3) set.add(a[k]); };
+      for (const p of PL) { if (p.ty === 'school' || p.ty === 'college') add(sch, p); else if (p.ty === 'market') add(mkt, p); }
+      rushNodes = { N: G.N, sch: [...sch], mkt: [...mkt] }; rushCache = {};
+    }
+    const d = when || new Date(), h = d.getHours() + d.getMinutes() / 60, wd = d.getDay();
+    const s = wd >= 1 && wd <= 6 && ((h >= 7.5 && h <= 9.25) || (h >= 13 && h <= 15)), m = h >= 17 && h <= 21;
+    const key = (s ? 's' : '') + (m ? 'm' : ''); if (!key) return null;
+    if (rushCache[key]) return rushCache[key];
+    const a = new Float32Array(G.N);
+    if (s) for (const i of rushNodes.sch) a[i] += 45;
+    if (m) for (const i of rushNodes.mkt) a[i] += 35;
+    return (rushCache[key] = a);
+  }
+  const mergeCache = new WeakMap();
+  function routeOpts(mode, when) {
+    const o = routeOpts0(mode, when);
+    if (mode === 'short' || !G) return o;
+    if (opt.night && isNight(when)) o.costSp = Array.from(o.costSp, (v, i) => i >= 5 && i <= 9 ? v * 0.6 : v); // after dark: galiyan count as slower, main roads win
+    const rp = opt.rush && motor() ? rushPen(when) : null;
+    if (rp && o.pen) { let c = mergeCache.get(o.pen); if (!c || c.rp !== rp) { const m = new Float32Array(G.N); for (let i = 0; i < G.N; i++) m[i] = o.pen[i] + rp[i]; c = { rp, m }; mergeCache.set(o.pen, c); } o.pen = c.m; }
+    if (mode !== 'few') { const pz = zoneWaits(); if (pz) o.Pz = mode === 'gali' ? pz.g : pz.b; }
+    return o;
+  }
+  // avoided roads: the whole street (junction to junction) costs a lot more, so routes go around it when they can
+  const avoidLayer = L.layerGroup().addTo(map);
+  function addAvoidPen() {
+    avoidLayer.clearLayers();
+    if (!G) return;
+    for (const a of avoids) {
+      if (a.city !== opt.city) continue;
+      const e = nearestEdge(a.la, a.lo, 30); if (!e) continue;
+      const ch = streetChain(e.u, e.v), nodes = new Set();
+      for (const [u, v] of ch) { nodes.add(u); nodes.add(v); L.polyline([[G.lat[u], G.lon[u]], [G.lat[v], G.lon[v]]], { color: '#e5383b', weight: 5, opacity: .75, dashArray: '6 8', interactive: false }).addTo(avoidLayer); }
+      for (const n of nodes) { pen.car[n] += 150; pen.bike[n] += 150; }
+    }
+  }
+  function refreshAvoid() { mergeCache.delete && 0; buildPenalties(); drawAvoidList(); if (A && B && !nav) go(); }
+  function drawAvoidList() {
+    const el = $('avoidList'); if (!el) return;
+    const mine = avoids.filter(a => a.city === opt.city);
+    el.innerHTML = mine.length ? mine.map((a, i) => `<div class="prow"><span>🚫 ${esc(a.n)}</span><button data-i="${i}" aria-label="${esc(t('delete'))}">✕</button></div>`).join('') : `<small>${esc(t('avoid_none'))}</small>`;
+    for (const b of el.querySelectorAll('button')) b.onclick = () => { const a = mine[+b.dataset.i]; avoids = avoids.filter(x => x !== a); store.set('gr-avoid', avoids); refreshAvoid(); };
+  }
+
+  // stops on the way (up to 5), drawn as numbered pins; each leg starts where the last one ended
+  function stopIcon(i) { return L.divIcon({ className: '', html: `<div class="stoppin">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }); }
+  function drawStops() {
+    stopMarks.forEach(m => map.removeLayer(m));
+    stopMarks = stops.map((s, i) => { const m = L.marker(s.ll, { icon: stopIcon(i), draggable: true, autoPan: true }).addTo(map); m.on('dragend', () => { s.ll = m.getLatLng(); s.name = nearestName(s.ll); go(); }); return m; });
+  }
+  function addStop(ll, name, at) {
+    if (stops.length >= 5) { toast(t('stops_max')); return; }
+    const s = { ll: L.latLng(ll), name: name || nearestName(L.latLng(ll)) };
+    if (at == null) stops.push(s); else stops.splice(at, 0, s);
+    drawStops(); go();
+  }
+  function clearStops() { stops = []; drawStops(); }
+  function legsRoute(pts, mode, mask) {
+    const o = routeOpts(mode); let src = ends(pts[0], mask, mode), path = [];
+    for (let i = 1; i < pts.length; i++) {
+      const r = Core.route(G, Z, src, ends(pts[i], mask, mode), o); if (!r) return null;
+      path = path.length ? path.concat(r.path.slice(1)) : r.path.slice(); src = r.path[r.path.length - 1];
+    }
+    return path.length > 1 ? Core.measure(G, Z, path, o.realSp, o) : null;
+  }
+  function goMulti() {
+    relaxNarrow = false;
+    const mask = Core.usable(G, routeOpts('best')), pts = [A, ...stops.map(s => s.ll), B];
+    for (const m of ['best', 'gali', 'short', 'few']) { const r = legsRoute(pts, m, mask); if (r) results[m] = r; }
+    if (!results.best) { status(t('no_route'), true); return; }
+    if (!results[sel]) sel = 'best';
+    results._dst = results.best.path[results.best.path.length - 1];
+    status(t('tap_compare')); updateHash(); render();
+    if (isPhone()) sheet(false);
+    if (!paused()) map.fitBounds(L.latLngBounds(pts.map(p => [p.lat, p.lng])), { padding: [50, 50] });
+  }
+  function bestOrder() {
+    if (stops.length < 2) return;
+    const pts = [A, ...stops.map(s => s.ll), B], d = (a, b) => Core.hav(a.lat, a.lng, b.lat, b.lng);
+    const idx = stops.map((_, i) => i + 1); let best = null, bc = Infinity;
+    const perm = (arr, l) => { if (l === arr.length) { let c = d(pts[0], pts[arr[0]]); for (let i = 1; i < arr.length; i++) c += d(pts[arr[i - 1]], pts[arr[i]]); c += d(pts[arr[arr.length - 1]], pts[pts.length - 1]); if (c < bc) { bc = c; best = arr.slice(); } return; }
+      for (let i = l; i < arr.length; i++) { [arr[l], arr[i]] = [arr[i], arr[l]]; perm(arr, l + 1); [arr[l], arr[i]] = [arr[i], arr[l]]; } };
+    perm(idx, 0);
+    stops = best.map(i => stops[i - 1]); drawStops(); go(); toast(t('order_done'));
+  }
+  // nearest petrol pump to the route, put in as a stop in the right place along the way
+  function addFuelStop() {
+    const r = results[sel]; if (!r || !PL.length) return;
+    const pumps = PL.filter(p => p.ty === 'fuel'); let best = null, bd = 500, bk = 0;
+    for (const p of pumps) for (let k = 0; k < r.path.length; k += 2) { const i = r.path[k]; if (Math.abs(G.lat[i] - p.la) > 0.005) continue; const dd = Core.hav(G.lat[i], G.lon[i], p.la, p.lo); if (dd < bd) { bd = dd; best = p; bk = k; } }
+    if (!best) { toast(t('fuel_none')); return; }
+    // where along the route each existing stop sits, so the pump goes in order
+    const along = s => { let bk2 = 0, b2 = Infinity; for (let k = 0; k < r.path.length; k += 2) { const i = r.path[k]; const dd = Core.hav(G.lat[i], G.lon[i], s.ll.lat, s.ll.lng); if (dd < b2) { b2 = dd; bk2 = k; } } return bk2; };
+    let at = stops.findIndex(s => along(s) > bk); if (at < 0) at = stops.length;
+    addStop([best.la, best.lo], best.n, at); toast(t('fuel_added', { n: best.n, m: Math.round(bd) }));
+  }
+  function extraRow() {
+    const list = stops.length ? `<div class="stoplist">${stops.map((s, i) => `<div><b>${i + 1}</b><span>${esc(s.name)}</span><button data-rm="${i}" aria-label="${esc(t('delete'))}">✕</button></div>`).join('')}${stops.length > 1 ? `<button class="mini" id="orderBtn">🔀 ${esc(t('best_order'))}</button>` : ''}</div>` : '';
+    return `${list}<div class="extrabtns"><button id="addStopBtn">＋ ${esc(t('add_stop'))}</button><button id="fuelStopBtn">⛽ ${esc(t('fuel_stop'))}</button><button id="avoidBtn">🚫 ${esc(t('avoid_road'))}</button></div>`;
+  }
+  function bindExtra() {
+    const q = id => document.getElementById(id);
+    if (q('addStopBtn')) q('addStopBtn').onclick = () => { pickMode = 'stop'; hint(t('tap_stop')); if (isPhone()) sheet(false); };
+    if (q('fuelStopBtn')) q('fuelStopBtn').onclick = addFuelStop;
+    if (q('avoidBtn')) q('avoidBtn').onclick = () => { pickMode = 'avoid'; hint(t('tap_avoid')); if (isPhone()) sheet(false); };
+    if (q('orderBtn')) q('orderBtn').onclick = bestOrder;
+    for (const b of document.querySelectorAll('.stoplist [data-rm]')) b.onclick = () => { stops.splice(+b.dataset.rm, 1); drawStops(); go(); };
+  }
+  function handlePick(ll) {
+    const m = pickMode; pickMode = null; hint('');
+    if (m === 'stop') { addStop(ll); return; }
+    if (m === 'avoid') {
+      const e = nearestEdge(ll.lat, ll.lng, 30); if (!e) { toast(t('no_street')); return; }
+      const n = nearestName(L.latLng(e.la, e.lo));
+      avoids.push({ la: +e.la.toFixed(6), lo: +e.lo.toFixed(6), n, city: opt.city }); store.set('gr-avoid', avoids);
+      refreshAvoid(); toast(t('avoid_added', { n }));
+    }
+  }
+
+  // during navigation: stops reached, jam prompt, live location updates
+  function navStopsLeft() { return nav ? stops.filter((s, i) => !(nav.stopDone || []).includes(i)) : []; }
+  function navExtras(la, lo, acc) {
+    if (!nav) return;
+    nav.stopDone = nav.stopDone || [];
+    stops.forEach((s, i) => { if (!nav.stopDone.includes(i) && Core.hav(la, lo, s.ll.lat, s.ll.lng) < 40) { nav.stopDone.push(i); speak(t('v_stop', { n: s.name })); toast(t('stop_reached', { n: s.name })); } });
+    if (shareOn) sendShare(la, lo);
+    if (!opt.jamAsk || acc > 50) return;
+    const now = Date.now(); nav.trail = (nav.trail || []).filter(x => now - x.t < 240000); nav.trail.push({ t: now, la, lo });
+    if (now - (nav.jamAsked || 0) < 900000) return;
+    const old = nav.trail.find(x => now - x.t >= 150000); if (!old) return;
+    const moved = Core.hav(old.la, old.lo, la, lo); if (moved > 200) return;            // crawling: under 200 m in 2½ minutes
+    if (Z && Z.clusters.some(c => Core.hav(la, lo, c.lat, c.lon) < 70)) return;           // waiting at a light, not a jam
+    if (B && Core.hav(la, lo, B.lat, B.lng) < 250) return;                                // arriving or parking
+    const rp = nav.r.path, k = Math.min(nav.k, rp.length - 2), a = G.adj[rp[k]];
+    let main = false; for (let j = 0; j < a.length; j += 3) if (a[j] === rp[k + 1] && (a[j + 2] & 15) <= 4) main = true;
+    if (!main) return;
+    nav.jamAsked = now;
+    $('askText').textContent = t('ask_jam');
+    $('askYes').textContent = '🚗 ' + t('ask_jam_yes'); $('askNo').textContent = t('ask_no');
+    $('ask').hidden = false; clearTimeout(askTimer); askTimer = setTimeout(() => { $('ask').hidden = true; }, 15000);
+    $('askYes').onclick = () => { $('ask').hidden = true; postReport('jam', la, lo); };
+    $('askNo').onclick = () => { $('ask').hidden = true; };
+  }
+
+  // live location: a private ntfy topic only people with the link know; updates every 20 s, stops after 3 hours or on Stop
+  let shareOn = null;
+  function startShare() {
+    if (!navigator.geolocation) { toast(t('no_geo')); return; }
+    if (shareOn) { showShareSheet(); return; }
+    const tp = 'gr-live-' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join('');
+    shareOn = { tp, last: 0, until: Date.now() + 3 * 3600e3, url: location.origin + location.pathname + '#live=' + tp };
+    shareOn.watch = navigator.geolocation.watchPosition(p => sendShare(p.coords.latitude, p.coords.longitude), () => toast(t('geo_denied')), { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    drawSharePill(); showShareSheet();
+  }
+  function sendShare(la, lo, force) {
+    if (!shareOn) return;
+    const now = Date.now(); if (now > shareOn.until) { stopShare(); return; }
+    if (!force && now - shareOn.last < 20000) return; shareOn.last = now;
+    const r = nav && nav.r, msg = { la: +la.toFixed(5), lo: +lo.toFixed(5), ts: Math.round(now / 1000) };
+    if (r && B) { msg.to = ($('qB').value || '').slice(0, 40); msg.eta = Math.max(1, Math.round((r.len - (nav.aFix || 0)) / Math.max(4, nav.v || 6) / 60)); }
+    fetch('https://ntfy.sh/' + shareOn.tp, { method: 'POST', body: JSON.stringify(msg) }).catch(() => { });
+  }
+  function stopShare(arrived) {
+    if (!shareOn) return;
+    try { navigator.geolocation.clearWatch(shareOn.watch); } catch (e) { }
+    fetch('https://ntfy.sh/' + shareOn.tp, { method: 'POST', body: JSON.stringify({ end: arrived ? 'arrived' : 'stopped', ts: Math.round(Date.now() / 1000) }) }).catch(() => { });
+    shareOn = null; drawSharePill(); toast(t(arrived ? 'share_arrived' : 'share_stopped'));
+  }
+  function drawSharePill() {
+    let p = $('sharePill');
+    if (!shareOn) { if (p) p.remove(); return; }
+    if (!p) { p = document.createElement('button'); p.id = 'sharePill'; document.body.appendChild(p); p.onclick = showShareSheet; }
+    p.textContent = '📍 ' + t('sharing_live');
+  }
+  function sheetBox(html) {
+    let sh = $('xSheet');
+    if (!sh) { sh = document.createElement('div'); sh.id = 'xSheet'; sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); document.body.appendChild(sh); sh.addEventListener('click', e => { if (e.target === sh) sh.hidden = true; }); }
+    sh.innerHTML = `<div class="box">${html}<button class="xclose">${esc(t('close'))}</button></div>`; sh.hidden = false;
+    sh.querySelector('.xclose').onclick = () => { sh.hidden = true; };
+    return sh;
+  }
+  function showShareSheet() {
+    if (!shareOn) return;
+    const text = t('live_msg') + ' ' + shareOn.url;
+    const sh = sheetBox(`<b>📍 ${esc(t('share_title'))}</b><p class="xnote">${esc(t('share_note'))}</p><div class="xlink">${esc(shareOn.url)}</div>
+      <div class="xbtns"><a class="xwa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><button id="shCopy">${esc(t('copy'))}</button>${navigator.share ? `<button id="shMore">${esc(t('share'))}</button>` : ''}<button id="shStop" class="danger">${esc(t('stop_sharing'))}</button></div>`);
+    sh.querySelector('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText(text); toast(t('link_copied')); } catch (e) { } };
+    if (sh.querySelector('#shMore')) sh.querySelector('#shMore').onclick = () => navigator.share({ title: 'Green Route', text: t('live_msg'), url: shareOn.url }).catch(() => { });
+    sh.querySelector('#shStop').onclick = () => { sh.hidden = true; stopShare(); };
+  }
+  // someone opened a live link: show their dot, refresh every 15 s
+  function liveView(tp) {
+    document.body.classList.add('liveview');
+    const bar = document.createElement('div'); bar.id = 'liveBar'; bar.textContent = t('live_wait'); document.body.appendChild(bar);
+    let mk = null, first = true;
+    const tick = async () => {
+      try {
+        const txt = await (await fetch(`https://ntfy.sh/${tp}/json?poll=1&since=3h`)).text();
+        const msgs = txt.split('\n').filter(Boolean).map(l => { try { const m = JSON.parse(l); return m.event === 'message' ? JSON.parse(m.message) : null; } catch (e) { return null; } }).filter(Boolean);
+        const last = msgs[msgs.length - 1]; if (!last) return;
+        if (last.end) { bar.textContent = t(last.end === 'arrived' ? 'live_arrived' : 'live_ended'); bar.className = 'done'; clearInterval(iv); }
+        const pos = [...msgs].reverse().find(m => typeof m.la === 'number'); if (!pos) return;
+        if (!mk) mk = L.marker([pos.la, pos.lo], { icon: L.divIcon({ className: '', html: '<div class="livedot"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map); else mk.setLatLng([pos.la, pos.lo]);
+        if (first) { map.setView([pos.la, pos.lo], 16); first = false; }
+        if (!last.end) { const ago = Math.max(0, Math.round(Date.now() / 1000 - pos.ts)); bar.textContent = t('live_seen', { m: ago < 60 ? ago + ' s' : Math.round(ago / 60) + ' min' }) + (pos.to ? ' · ' + t('live_eta', { to: pos.to, n: pos.eta }) : ''); }
+      } catch (e) { bar.textContent = t('live_offline'); }
+    };
+    tick(); const iv = setInterval(tick, 15000);
+  }
+
+  // emergency: big buttons, no thinking needed
+  function openSOS() {
+    const sh = sheetBox(`<b>🆘 ${esc(t('sos_title'))}</b>
+      <div class="sosgrid"><a class="sos red" href="tel:112">📞 ${esc(t('sos_112'))}<small>112</small></a><a class="sos red" href="tel:108">🚑 ${esc(t('sos_108'))}<small>108</small></a>
+      <button class="sos" id="sosHosp">🏥 ${esc(t('sos_hosp'))}</button><button class="sos" id="sosPol">👮 ${esc(t('sos_police'))}</button>
+      <button class="sos wide" id="sosShare">📍 ${esc(t('sos_share'))}</button></div><p class="xnote">${esc(t('sos_note'))}</p>`);
+    sh.querySelector('#sosHosp').onclick = () => { sh.hidden = true; quickGPS('hospital'); };
+    sh.querySelector('#sosPol').onclick = () => { sh.hidden = true; quickGPS('police'); };
+    sh.querySelector('#sosShare').onclick = () => { sh.hidden = true; startShare(); };
+  }
+
+  // commute and parking cards on the start panel
+  let parked = store.get('gr-parked', null), parkMark = null;
+  function drawPark() {
+    if (parkMark) { map.removeLayer(parkMark); parkMark = null; }
+    if (parked && parked.city === opt.city) parkMark = L.marker([parked.la, parked.lo], { icon: L.divIcon({ className: '', html: '<div class="parkpin">P</div>', iconSize: [28, 28], iconAnchor: [14, 14] }) }).addTo(map);
+  }
+  function parkHere() {
+    const save = (la, lo) => { parked = { la, lo, t: Date.now(), city: opt.city, n: nearestName(L.latLng(la, lo)) }; store.set('gr-parked', parked); drawPark(); drawCards(); toast(t('parked_saved')); };
+    if (lastFix) save(lastFix.lat, lastFix.lng);
+    else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => save(p.coords.latitude, p.coords.longitude), () => toast(t('geo_denied')), { enableHighAccuracy: true, timeout: 15000 });
+    else toast(t('no_geo'));
+  }
+  let commuteKey = '';
+  function drawCards() {
+    const el = $('cards'); if (!el) return;
+    const pl = placeKey(), home = pl.find(p => p.kind === 'home'), work = pl.find(p => p.kind === 'work');
+    let html = '';
+    if (home && work) {
+      const am = new Date().getHours() < 14, from = am ? home : work, to = am ? work : home;
+      html += `<div class="ccard" id="commute"><div class="ch"><b>${from.icon} → ${to.icon} ${esc(t('commute'))}</b><button id="cmGo">${esc(t('go'))}</button></div><div class="cm" id="cmTimes">${esc(t('commute_calc'))}</div></div>`;
+      const key = from.la + ',' + to.la + ':' + Math.floor(Date.now() / 300000) + opt.vehicle;
+      if (G && key !== commuteKey) { commuteKey = key; setTimeout(() => commuteTimes(from, to), 250); }
+      setTimeout(() => { const b = $('cmGo'); if (b) b.onclick = () => { setPoint('A', [from.la, from.lo], from.n, true); setPoint('B', [to.la, to.lo], to.n); }; }, 0);
+    } else if (pl.length) html += `<div class="ccard tip">🏠💼 ${esc(t('commute_tip'))}</div>`;
+    if (parked && parked.city === opt.city) {
+      const ago = Math.round((Date.now() - parked.t) / 60000), agoS = ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h';
+      html += `<div class="ccard"><div class="ch"><b>🅿️ ${esc(t('parked_at', { n: parked.n, a: agoS }))}</b></div><div class="xbtns"><button id="pkWalk">🚶 ${esc(t('walk_to_car'))}</button><button id="pkDone">✓ ${esc(t('got_car'))}</button></div></div>`;
+    } else html += `<button class="ccard parkbtn" id="pkHere">🅿️ ${esc(t('park_here'))}</button>`;
+    el.innerHTML = html;
+    if ($('pkHere')) $('pkHere').onclick = parkHere;
+    if ($('pkDone')) $('pkDone').onclick = () => { parked = null; store.set('gr-parked', null); drawPark(); drawCards(); };
+    if ($('pkWalk')) $('pkWalk').onclick = () => {
+      const go2 = (la, lo) => { opt.vehicle = 'walk'; saveOpt(); drawOpts(); setPoint('A', [la, lo], t('my_location'), true); setPoint('B', [parked.la, parked.lo], '🅿️ ' + parked.n); };
+      if (lastFix) go2(lastFix.lat, lastFix.lng); else locate(true, () => { if (lastFix) go2(lastFix.lat, lastFix.lng); });
+    };
+  }
+  function commuteTimes(from, to) {
+    const el = $('cmTimes'); if (!el || !G) return;
+    const mask = Core.usable(G, routeOpts('best')), out = [], now = Date.now();
+    for (const off of [0, 15, 30]) {
+      const when = new Date(now + off * 60000), o = routeOpts('best', when);
+      const r = Core.route(G, Z, ends(L.latLng(from.la, from.lo), mask, 'best'), ends(L.latLng(to.la, to.lo), mask, 'best'), o);
+      if (r) out.push({ off, m: Math.max(1, Math.round((r.time + sigWait(r)) / 60)), l: r.signals.length });
+    }
+    if (!out.length) { el.textContent = t('no_route'); return; }
+    const bm = Math.min(...out.map(x => x.m));
+    el.innerHTML = out.map(x => `<span class="${x.m === bm ? 'win' : ''}"><small>${x.off ? '+' + x.off + ' ' + esc(t('min')) : esc(t('now'))}</small>${x.m} ${esc(t('min'))}</span>`).join('') +
+      `<em>${esc(t('lights', { n: out[0].l }))}</em>`;
+  }
+
+  // weekly card: an image to share on WhatsApp / Instagram
+  async function shareWeek() {
+    const s = store.get('gr-savings', {}), e = s[weekKey()] || { lights: 0, mins: 0, trips: 0 };
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1350; const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 1350); g.addColorStop(0, '#120a2a'); g.addColorStop(1, '#05060d'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+    const glow = x.createRadialGradient(540, 520, 40, 540, 520, 520); glow.addColorStop(0, 'rgba(176,82,255,.45)'); glow.addColorStop(1, 'rgba(176,82,255,0)'); x.fillStyle = glow; x.fillRect(0, 0, 1080, 1350);
+    x.textAlign = 'center'; x.fillStyle = '#fff';
+    x.font = '700 64px system-ui, sans-serif'; x.fillText('🚦 Green Route', 540, 150);
+    x.fillStyle = '#c9b8ff'; x.font = '500 46px system-ui, sans-serif'; x.fillText(t('card_week'), 540, 300);
+    x.fillStyle = '#fff'; x.font = '800 230px system-ui, sans-serif'; x.fillText(String(e.lights), 540, 560);
+    x.font = '700 64px system-ui, sans-serif'; x.fillText(t('card_lights'), 540, 650);
+    x.fillStyle = '#7CFFB2'; x.font = '800 150px system-ui, sans-serif'; x.fillText(String(e.mins), 540, 870);
+    x.font = '700 60px system-ui, sans-serif'; x.fillText(t('card_mins'), 540, 950);
+    x.fillStyle = '#c9b8ff'; x.font = '500 44px system-ui, sans-serif'; x.fillText(t('card_trips', { n: e.trips, c: t(opt.city) }), 540, 1080);
+    x.fillStyle = '#8f86b3'; x.font = '500 36px system-ui, sans-serif'; x.fillText('sanyam1121.github.io/green-route', 540, 1260);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const file = new File([blob], 'green-route-week.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], text: t('card_text', { l: e.lights, m: e.mins }) + ' https://sanyam1121.github.io/green-route/' }); return; } catch (err) { if (err.name === 'AbortError') return; } }
+    const url = URL.createObjectURL(blob);
+    sheetBox(`<b>${esc(t('card_title'))}</b><img class="weekimg" src="${url}" alt=""><div class="xbtns"><a class="xwa" href="${url}" download="green-route-week.png">⬇ ${esc(t('card_save'))}</a></div>`);
+  }
+
+  // report photos (shrunk to ~100 KB, sent as an ntfy attachment) and "still there" votes
+  async function shrinkPhoto(f) {
+    const img = await createImageBitmap(f), sc = Math.min(1, 900 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.7));
+  }
+  async function sendPhotoReport(msg) {
+    const ph = pendingPhoto; pendingPhoto = null; drawPhotoBtn();
+    const r = await fetch(`https://ntfy.sh/${topic()}`, { method: 'PUT', body: ph, headers: { 'X-Message': msg, 'X-Filename': 'report.jpg' } });
+    if (!r.ok) throw new Error(r.status);
+  }
+  function drawPhotoBtn() { const l = $('repPhotoLbl'); if (l) l.querySelector('span').textContent = pendingPhoto ? '✓ ' + t('photo_added') : t('add_photo'); }
+  function upvote(rep) {
+    fetch(`https://ntfy.sh/${topic()}`, { method: 'POST', body: JSON.stringify({ t: 'up', ref: rep.id }) }).catch(() => { });
+    rep.ups = (rep.ups || 0) + 1; map.closePopup(); toast(t('thanks_confirm')); drawReports();
+  }
+
   /* ---------------- start ---------------- */
   setupSearch('A'); setupSearch('B');
+  { const lv = location.hash.match(/^#live=(gr-live-[a-z0-9]{6,20})$/); if (lv) liveView(lv[1]); }
+  drawPark();
   const hp = new URLSearchParams(location.hash.slice(1)); if (CITIES[hp.get('c')]) opt.city = hp.get('c');
   applyTheme(); applyLang(); drawQuick();
   loadCity(opt.city).then(() => { if (G && !fromHash() && !A) idle(); if (A && B) go(); });
   window.GR.setTrip = (a, b, an, bn) => { setPoint('A', a, an, true); setPoint('B', b, bn); };
   window.GR.select = id => { sel = id; render(); };
   window.GR.ready = () => !!G && !!Z;
+  Object.assign(window.GR, { pick: (m, ll) => { pickMode = m; handlePick(L.latLng(ll[0], ll[1])); }, addStop, clearStops, bestOrder, addFuelStop, openSOS, parkHere, drawCards, shareWeek, stopsN: () => stops.length, res: () => Object.values(results || {}).map(r => r && r.len ? Math.round(r.len) : null) });
   window.GR.voice = voiceCommand;
   window.GR.mid = f => { const r = results[sel]; const i = r.path[Math.floor(r.path.length * (f || 0.5))]; return [G.lat[i], G.lon[i]]; };
   window.GR.report = (ty, la, lo) => postReport(ty, la, lo);

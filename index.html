@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;800&family=Noto+Sans+Devanagari:wght@400;600;800&family=Noto+Sans+Gurmukhi:wght@400;600;800&family=Rajdhani:wght@600;700&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=35">
+<link rel="stylesheet" href="css/style.css?v=36">
 </head>
 <body>
 <div id="app">
@@ -35,6 +35,7 @@
   </div>
   <div id="result"></div>
   <div id="status"></div>
+  <div id="cards" class="more"></div>
   <div class="card more" id="savings"></div>
   <div class="more legend">
     <span><i class="dot" style="background:var(--red)"></i><span data-i18n="legend_sure">Red light (confirmed)</span></span>
@@ -46,7 +47,7 @@
     <div class="set">
       <label class="lookrow"><span data-i18n="look_lbl">Map look</span><select id="lookSel"><option value="game" data-i18n="look_game">🎮 Game (dark)</option><option value="classic" data-i18n="look_classic">🗺️ Classic</option></select></label>
       <div class="grid3">
-        <label><span data-i18n="city">City</span><select id="citySel"><option value="jalandhar" data-i18n="jalandhar">Jalandhar</option><option value="ludhiana" data-i18n="ludhiana">Ludhiana</option><option value="amritsar" data-i18n="amritsar">Amritsar</option><option value="phagwara" data-i18n="phagwara">Phagwara</option></select></label>
+        <label><span data-i18n="city">City</span><select id="citySel"><option value="jalandhar" data-i18n="jalandhar">Jalandhar</option><option value="ludhiana" data-i18n="ludhiana">Ludhiana</option><option value="amritsar" data-i18n="amritsar">Amritsar</option><option value="phagwara" data-i18n="phagwara">Phagwara</option><option value="mohali" data-i18n="mohali">Mohali</option><option value="chandigarh" data-i18n="chandigarh">Chandigarh</option><option value="patiala" data-i18n="patiala">Patiala</option></select></label>
         <label><span data-i18n="language">Language</span><select id="langSel"><option value="en">English</option><option value="hi">हिन्दी</option><option value="pa">ਪੰਜਾਬੀ</option></select></label>
         <label><span data-i18n="theme">Map colours</span><select id="themeSel"><option value="auto" data-i18n="theme_auto">Auto</option><option value="light" data-i18n="theme_light">Light</option><option value="dark" data-i18n="theme_dark">Dark</option></select></label>
       </div>
@@ -64,6 +65,12 @@
         <input type="range" id="wait" min="10" max="150" step="5" value="45">
         <small data-i18n="wait_sub"></small>
       </div>
+      <div class="row"><div><b data-i18n="night_lbl">Night safety</b><small data-i18n="night_sub"></small></div><input type="checkbox" class="sw" id="nightOn" aria-label="Night safety"></div>
+      <div class="row"><div><b data-i18n="rush_lbl">School and market rush</b><small data-i18n="rush_sub"></small></div><input type="checkbox" class="sw" id="rushOn" aria-label="School and market rush"></div>
+      <div class="row"><div><b data-i18n="learn_lbl">Learn red-light waits</b><small data-i18n="learn_sub"></small><small id="learnInfo"></small></div><input type="checkbox" class="sw" id="learnOn" aria-label="Learn red-light waits"></div>
+      <button id="learnReset" class="minibtn" data-i18n="learn_reset">Forget learned waits</button>
+      <div class="row"><div><b data-i18n="jam_lbl">Ask about traffic jams</b><small data-i18n="jam_sub"></small></div><input type="checkbox" class="sw" id="jamOn" aria-label="Ask about traffic jams"></div>
+      <div><b data-i18n="avoid_title">Roads you avoid</b><div id="avoidList"></div></div>
       <div class="fuelset">
         <div class="row"><div><b data-i18n="fuel_lbl">Fuel cost on routes</b><small data-i18n="fuel_sub"></small></div><input type="checkbox" class="sw" id="fuelOn" aria-label="Fuel cost on routes"></div>
         <div class="fuelin" id="fuelIn">
@@ -106,6 +113,7 @@
   <div class="hint" id="hint" hidden></div>
   <button class="fab" id="me" aria-label="Show my location" title="My location">◎</button>
   <button class="fab rep-fab" id="repBtn" aria-label="Report" title="Report">⚠️</button>
+  <button class="fab sos-fab" id="sosBtn" aria-label="Emergency" title="Emergency">🆘</button>
   <button class="fab map-fab" id="pauseBtn" aria-label="Big map" title="Big map (M)">🗺️</button>
   <button class="radar-btn" id="radarBtn" aria-label="Big map or radar">⤢</button>
 </div>
@@ -132,6 +140,7 @@
     <button id="navMap" aria-label="Big map">🗺️</button>
     <button id="navLight" aria-label="Traffic light here" title="Traffic light here">🚦</button>
     <button id="navReport" aria-label="Report">⚠️</button>
+    <button id="navShare" aria-label="Share live location" title="Share live location">📍</button>
     <button id="navMute" aria-label="Voice on or off">🔊</button>
     <button id="navStop" class="stop" data-i18n="stop">Stop</button>
   </div>
@@ -141,7 +150,7 @@
   <div class="box"><b data-i18n="report_title">What do you see?</b><div class="grid"></div><button id="repCancel" data-i18n="cancel">Cancel</button></div>
 </div>
 <div class="sheet" id="repWhere" hidden role="dialog" aria-modal="true">
-  <div class="box"><b data-i18n="report_where">Where is it?</b><div class="tools"><button id="repHere" data-i18n="rep_here">At my location</button><button id="repMap" data-i18n="rep_map">Pick on map</button></div><button id="repCancel2" data-i18n="cancel">Cancel</button></div>
+  <div class="box"><b data-i18n="report_where">Where is it?</b><label class="photobtn" id="repPhotoLbl">📷 <span data-i18n="add_photo">Add a photo (optional)</span><input type="file" accept="image/*" capture="environment" id="repPhoto" hidden></label><div class="tools"><button id="repHere" data-i18n="rep_here">At my location</button><button id="repMap" data-i18n="rep_map">Pick on map</button></div><button id="repCancel2" data-i18n="cancel">Cancel</button></div>
 </div>
 <div class="sheet" id="micSheet" hidden role="dialog" aria-modal="true">
   <div class="box mic-box"><div class="pulse">🎤</div><b id="micState"></b><div id="micText" class="mictext"></div><button id="micCancel" data-i18n="cancel">Cancel</button></div>
@@ -151,8 +160,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-<script src="js/i18n.js?v=35"></script>
-<script src="js/core.js?v=34"></script>
-<script src="js/app.js?v=35"></script>
+<script src="js/i18n.js?v=36"></script>
+<script src="js/core.js?v=36"></script>
+<script src="js/app.js?v=36"></script>
 </body>
 </html>

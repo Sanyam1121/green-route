@@ -235,7 +235,7 @@ var Core = (function () {
           else if (cl === 7) c *= 1.8; else if (cl === 8) c *= 1.5; else if (cl === 6 || cl === 9) c *= 1.25; // width unknown: lanes are a gamble
         }
         const zv = zone[v];
-        if (zv >= 0 && zv !== zu) c += short ? 1 : P;
+        if (zv >= 0 && zv !== zu) c += short ? 1 : (o.Pz && o.Pz[zv] >= 0 ? o.Pz[zv] : P); // learned wait at this junction, if any
         if (pen && pen[v]) c += short ? pen[v] / 10 : pen[v];
         const nd = d0 + c;
         if (nd < dist[v]) { dist[v] = nd; prev[v] = u; push(v, nd); }

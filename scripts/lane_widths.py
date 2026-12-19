@@ -19,6 +19,9 @@ CITIES = {
     "ludhiana": (30.84, 75.76, 30.95, 75.92),
     "amritsar": (31.59, 74.81, 31.68, 74.93),
     "phagwara": (31.20, 75.74, 31.25, 75.80),
+    "mohali": (30.65, 76.66, 30.75, 76.77),
+    "chandigarh": (30.68, 76.72, 30.79, 76.84),
+    "patiala": (30.29, 76.34, 30.38, 76.45),
 }
 MEASURE = {"secondary", "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street", "service", "road"}
 RAY = 12.0   # metres to look left and right
