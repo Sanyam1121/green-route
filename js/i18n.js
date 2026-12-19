@@ -1,6 +1,7 @@
 /* Green Route translations: English, Hindi, Punjabi. Values are strings with {vars} or functions of vars. */
 var I18N = (function () {
   const en = {
+    arrive_by: v => 'Reach by ' + v.t, fuel_cost: v => '≈ ₹' + v.r + ' fuel', fuel_lbl: 'Fuel cost on routes', fuel_sub: 'Shows roughly what each trip costs in petrol. Set your own mileage and petrol price.', fuel_price: 'Petrol price (₹ per litre)', car_kmpl: 'Car mileage (km per litre)', bike_kmpl: 'Bike mileage (km per litre)',
     rotate_lbl: 'Turn the map with you', rotate_sub: 'While navigating, the direction you are going stays at the top, like a game radar.',
     tilt_lbl: '3D tilt while navigating', tilt_sub: 'Tilts the map so you see the road ahead.',
     follow_on: 'Following you. Tap again for compass mode.', compass_on: 'Compass mode: the map turns as you turn. Tap again to stop.', compass_wait: 'Compass mode: move the phone a little or start walking so it can find your direction.', follow_off: 'Location off',
@@ -100,6 +101,7 @@ var I18N = (function () {
   };
 
   const hi = {
+    arrive_by: v => v.t + ' तक पहुँचेंगे', fuel_cost: v => '≈ ₹' + v.r + ' पेट्रोल', fuel_lbl: 'रास्ते पर पेट्रोल खर्च', fuel_sub: 'हर सफ़र का लगभग पेट्रोल खर्च दिखाता है। अपना माइलेज और पेट्रोल का दाम डालें।', fuel_price: 'पेट्रोल का दाम (₹ प्रति लीटर)', car_kmpl: 'कार माइलेज (किमी प्रति लीटर)', bike_kmpl: 'बाइक माइलेज (किमी प्रति लीटर)',
     rotate_lbl: 'मैप आपके साथ घूमे', rotate_sub: 'नेविगेशन में आप जिस तरफ़ जा रहे हैं वह हमेशा ऊपर रहेगा, गेम रडार की तरह।',
     tilt_lbl: 'नेविगेशन में 3D झुकाव', tilt_sub: 'मैप झुक जाता है ताकि आगे की सड़क दिखे।',
     follow_on: 'आपके साथ चल रहा है। कम्पास मोड के लिए फिर टैप करें।', compass_on: 'कम्पास मोड: आप घूमेंगे तो मैप भी घूमेगा। बंद करने के लिए फिर टैप करें।', compass_wait: 'कम्पास मोड: दिशा पता करने के लिए फ़ोन थोड़ा हिलाएँ या चलना शुरू करें।', follow_off: 'लोकेशन बंद',
@@ -199,6 +201,7 @@ var I18N = (function () {
   };
 
   const pa = {
+    arrive_by: v => v.t + ' ਤੱਕ ਪਹੁੰਚੋਗੇ', fuel_cost: v => '≈ ₹' + v.r + ' ਪੈਟਰੋਲ', fuel_lbl: 'ਰਸਤੇ ਤੇ ਪੈਟਰੋਲ ਖਰਚ', fuel_sub: 'ਹਰ ਸਫ਼ਰ ਦਾ ਲਗਭਗ ਪੈਟਰੋਲ ਖਰਚ ਦਿਖਾਉਂਦਾ ਹੈ। ਆਪਣੀ ਮਾਈਲੇਜ ਅਤੇ ਪੈਟਰੋਲ ਦਾ ਭਾਅ ਪਾਓ।', fuel_price: 'ਪੈਟਰੋਲ ਦਾ ਭਾਅ (₹ ਪ੍ਰਤੀ ਲੀਟਰ)', car_kmpl: 'ਕਾਰ ਮਾਈਲੇਜ (ਕਿਮੀ ਪ੍ਰਤੀ ਲੀਟਰ)', bike_kmpl: 'ਬਾਈਕ ਮਾਈਲੇਜ (ਕਿਮੀ ਪ੍ਰਤੀ ਲੀਟਰ)',
     rotate_lbl: 'ਨਕਸ਼ਾ ਤੁਹਾਡੇ ਨਾਲ ਘੁੰਮੇ', rotate_sub: 'ਚੱਲਦੇ ਸਮੇਂ ਤੁਸੀਂ ਜਿਸ ਪਾਸੇ ਜਾ ਰਹੇ ਹੋ ਉਹ ਹਮੇਸ਼ਾ ਉੱਪਰ ਰਹੇਗਾ, ਗੇਮ ਰਡਾਰ ਵਾਂਗ।',
     tilt_lbl: 'ਚੱਲਦੇ ਸਮੇਂ 3D ਝੁਕਾਅ', tilt_sub: 'ਨਕਸ਼ਾ ਝੁਕ ਜਾਂਦਾ ਹੈ ਤਾਂ ਜੋ ਅੱਗੇ ਦੀ ਸੜਕ ਦਿਸੇ।',
     follow_on: 'ਤੁਹਾਡੇ ਨਾਲ ਚੱਲ ਰਿਹਾ ਹੈ। ਕੰਪਾਸ ਮੋਡ ਲਈ ਫਿਰ ਟੈਪ ਕਰੋ।', compass_on: 'ਕੰਪਾਸ ਮੋਡ: ਤੁਸੀਂ ਘੁੰਮੋਗੇ ਤਾਂ ਨਕਸ਼ਾ ਵੀ ਘੁੰਮੇਗਾ। ਬੰਦ ਕਰਨ ਲਈ ਫਿਰ ਟੈਪ ਕਰੋ।', compass_wait: 'ਕੰਪਾਸ ਮੋਡ: ਦਿਸ਼ਾ ਲੱਭਣ ਲਈ ਫ਼ੋਨ ਥੋੜ੍ਹਾ ਹਿਲਾਓ ਜਾਂ ਤੁਰਨਾ ਸ਼ੁਰੂ ਕਰੋ।', follow_off: 'ਲੋਕੇਸ਼ਨ ਬੰਦ',

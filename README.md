@@ -12,6 +12,7 @@ A route finder for Jalandhar, Ludhiana, Amritsar and Phagwara. It finds the quic
 - **Saved places and recent trips:** Home, Work or any name, one tap to go.
 - **Leave now or later?** Compares leaving now, in 15, 30 or 60 minutes.
 - **Savings counter:** red lights skipped and minutes saved each week.
+- **Arrival time and fuel cost:** every route shows when you'll reach and roughly what it costs in petrol. Set your petrol price and car or bike mileage in Settings.
 - **Dark map** for night driving. **Share** a route on WhatsApp.
 - **Car, bike, cycle or walk:** walking and cycling use footpaths, cycle paths and lanes vehicles can't take, and walkers can go both ways on one-way streets.
 - **Voice search** in English, Hindi or Punjabi: tap 🎤 and say "ghar le chalo", "Model Town jana hai", "bus stand se model town" or "nearest petrol pump".

@@ -20,7 +20,7 @@
     amritsar: { bbox: [31.59, 74.81, 31.68, 74.93], center: [31.634, 74.873] },
     phagwara: { bbox: [31.20, 75.74, 31.25, 75.80], center: [31.224, 75.770] },
   };
-  const opt = Object.assign({ wrongWay: false, gaps: true, blips: true, blipHide: [], vehicle: 'car', traffic: 'auto', lang: 'en', theme: 'auto', voice: true, likely: true, wait: 45, city: 'jalandhar', widths: false, chowks: true, look: 'game', rotate: true, tilt: true }, store.get('gr-opt', {}));
+  const opt = Object.assign({ wrongWay: false, gaps: true, blips: true, blipHide: [], vehicle: 'car', traffic: 'auto', lang: 'en', theme: 'auto', voice: true, likely: true, wait: 45, city: 'jalandhar', widths: false, chowks: true, look: 'game', rotate: true, tilt: true, fuel: true, fuelPrice: 100, carKmpl: 15, bikeKmpl: 45 }, store.get('gr-opt', {}));
   if (!CITIES[opt.city]) opt.city = 'jalandhar';
   const saveOpt = () => store.set('gr-opt', opt);
 
@@ -373,6 +373,7 @@
         <div class="k">${esc(t('mode_' + sel))}${sel === 'best' ? ' · ' + esc(t('recommended')) : ''}</div>
         <div class="t">${mins(cur)} ${esc(t('min'))}<small>${km(cur)} km · ${esc(t('lights', { n: cur.signals.length }))}</small></div>
         <div class="g">${esc(t(motor() ? 'pct_gali' : 'pct_lanes', { n: galiPct(cur) }))}</div>
+        <div class="eta">${esc(t('arrive_by', { t: arriveAt(cur) }))}${fuelRs(cur) ? ' · ' + esc(t('fuel_cost', { r: fuelRs(cur) })) : ''}</div>
         ${(() => { const v = chowksOnRoute(cur).slice(0, 5).map(c => c.n); return v.length ? `<div class="via">${esc(t('via', { list: v.join(' → ') }))}</div>` : ''; })()}
         <div class="why">${esc(why)}</div>${warn}${repWarn}
         <div class="acts"><button class="go" id="startNav">▶ ${esc(t('start'))}</button><button id="share">${esc(t('share'))}</button></div>
@@ -386,6 +387,14 @@
     $('share').onclick = share; $('startNav').onclick = startNav;
     $('gmaps').onclick = () => recordTrip(cur);
     $('panel').classList.add('has-route');
+  }
+  // arrival clock time and a rough petrol cost for the selected route
+  function arriveAt(r) { return new Date(Date.now() + mins(r) * 60000).toLocaleTimeString(opt.lang === 'en' ? 'en-IN' : opt.lang === 'hi' ? 'hi-IN' : 'pa-IN', { hour: 'numeric', minute: '2-digit' }); }
+  function fuelRs(r) {
+    if (!opt.fuel || !motor()) return 0;
+    const kmpl = opt.vehicle === 'bike' ? +opt.bikeKmpl : +opt.carKmpl, price = +opt.fuelPrice;
+    if (!(kmpl > 0) || !(price > 0)) return 0;
+    return Math.max(1, Math.round(r.len / 1000 / kmpl * price));
   }
   // "Leave now or later?" — same trip at +15/+30/+60 minutes using the time-of-day traffic guess
   function leaveRow() {
@@ -1994,6 +2003,7 @@
     $('trSel').options[0].textContent = t('auto_tr', { t: t('tr_' + autoTraffic()) }); $('trSel').value = opt.traffic;
     $('citySel').value = opt.city; $('langSel').value = opt.lang; $('themeSel').value = opt.theme; $('lookSel').value = opt.look;
     $('widths').checked = opt.widths; $('chowksOn').checked = opt.chowks; $('blipsOn').checked = opt.blips; $('gapsOn').checked = opt.gaps; $('wrongOn').checked = opt.wrongWay; $('rotateOn').checked = opt.rotate; $('tiltOn').checked = opt.tilt;
+    $('fuelOn').checked = opt.fuel; $('fuelIn').hidden = !opt.fuel; $('fuelPrice').value = opt.fuelPrice; $('carKmpl').value = opt.carKmpl; $('bikeKmpl').value = opt.bikeKmpl;
     $('voice').checked = opt.voice; $('likely').checked = opt.likely; $('wait').value = opt.wait; $('wv').textContent = opt.wait + ' s';
   }
   $('vehSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; opt.vehicle = b.dataset.v; saveOpt(); drawOpts(); drawNarrow(); go(); };
@@ -2009,6 +2019,8 @@
   $('gapsOn').onchange = () => { opt.gaps = $('gapsOn').checked; saveOpt(); if (A && B && !nav) go(); };
   $('blipsOn').onchange = () => { opt.blips = $('blipsOn').checked; if (opt.blips) opt.blipHide = []; saveOpt(); drawBlips(); };
   $('widths').onchange = () => { opt.widths = $('widths').checked; saveOpt(); if (opt.widths && !(G && G.widths)) toast(t('widths_none')); if (opt.widths && map.getZoom() < 15) map.setZoom(15); drawWidths(); };
+  $('fuelOn').onchange = () => { opt.fuel = $('fuelOn').checked; $('fuelIn').hidden = !opt.fuel; saveOpt(); if (results.best) render(); };
+  for (const [id, k] of [['fuelPrice', 'fuelPrice'], ['carKmpl', 'carKmpl'], ['bikeKmpl', 'bikeKmpl']]) $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { opt[k] = v; saveOpt(); if (results.best) render(); } else $(id).value = opt[k]; };
   $('voice').onchange = () => { opt.voice = $('voice').checked; saveOpt(); if (opt.voice) speak(t('v_test')); };
   $('likely').onchange = () => { opt.likely = $('likely').checked; saveOpt(); if (G) { applySignals(); idle(); go(); } };
   $('wait').oninput = () => { $('wv').textContent = $('wait').value + ' s'; };

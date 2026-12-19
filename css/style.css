@@ -394,3 +394,10 @@ body.pausemap #toast{top:calc(74px + env(safe-area-inset-top));bottom:auto!impor
 
 /* compass beam (v34): follows the phone, even while the arrow follows the road */
 .me.look .cone{opacity:1}
+
+/* arrival time + fuel line, fuel settings */
+.hero .eta{font-size:13px;font-weight:600;opacity:.92;margin-top:2px}
+.fuelin{display:grid;gap:8px;margin-top:8px}
+.fuelin[hidden]{display:none}
+.fuelin label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}
+.fuelin input{width:90px;min-height:40px;font:inherit;font-size:16px;padding:6px 8px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;text-align:right}
